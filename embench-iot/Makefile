@@ -162,57 +162,81 @@ endef
 export RESOLVE_BENCH_PY
 
 define EXPORT_CSV_PY
-import csv, datetime, re, subprocess, sys
+import csv, datetime, re, shutil, subprocess, sys
 from pathlib import Path
 
 benches = sys.argv[1].split()
-bd = Path(sys.argv[2])
-results_dir = Path(sys.argv[3])
-ext, march, opt, mode, uart, mhz, raw_bench = sys.argv[4:11]
+bdir, rdir = Path(sys.argv[2]), Path(sys.argv[3])
+ext, march, opt, mode, uart = sys.argv[4:9]
+mhz = float(sys.argv[9])
 
-now = datetime.datetime.now().isoformat(timespec="seconds")
-ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-
-if len(benches) == 1:
-    csv_tag = benches[0]
-elif raw_bench.strip() == "all":
-    csv_tag = "all"
-else:
-    csv_tag = re.sub(r"[^A-Za-z0-9_-]+", "-", raw_bench.strip())
-
-run_csv = results_dir / f"run_{ext}_{csv_tag}_uart{uart}_{mode}_{ts}.csv"
-master_csv = results_dir / "all_runs.csv"
-
-header = [
-    "timestamp", "benchmark", "ext", "march", "opt", "mode", "uart",
-    "cycles", "time_ms", "text_bytes", "data_bytes", "bss_bytes", "total_bytes"
+ts_iso = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+hdr = [
+    "timestamp", "benchmark", "ext", "march", "opt", "mode",
+    "uart", "cycles", "time_ms", "text_bytes", "data_bytes",
+    "bss_bytes", "total_bytes"
 ]
+
+pulptrace_py = Path("../sw/pulp-runtime/scripts/pulptrace").resolve()
+objdump_bin = shutil.which("riscv32-unknown-elf-objdump") or "/import/lab/users/taleb/tools/pulp-gcc-xcorev/bin/riscv32-unknown-elf-objdump"
+trace_out = rdir / "latest_trace.txt"
+
 rows = []
 for b in benches:
-    elf = bd / "src" / b / b
-    cyc_file = bd / "src" / b / "sim_run" / "cycles.txt"
-    cycles = int(cyc_file.read_text().strip()) if cyc_file.exists() else -1
-    time_ms = round(cycles / (float(mhz) * 1000.0), 6) if cycles >= 0 else -1
-    sz = subprocess.check_output(["riscv32-unknown-elf-size", str(elf)], text=True).splitlines()[1].split()
-    text_b, data_b, bss_b, tot_b = int(sz[0]), int(sz[1]), int(sz[2]), int(sz[3])
-    rows.append([now, b, ext, march, opt, mode, uart, cycles, time_ms, text_b, data_b, bss_b, tot_b])
+    cycles, time_ms = -1, -1
+    sim_dir = bdir / "src" / b / "sim_run"
+    tr = sim_dir / "transcript"
+    if tr.exists():
+        txt = tr.read_text(errors="replace")
+        m = re.search(r"CYCLES:\s*(\d+)", txt)
+        if m:
+            cycles = int(m.group(1))
+            time_ms = round(cycles / (mhz * 1000.0), 6)
+        elif uart == "0" and "Received status core: 0x00000000" in txt:
+            cycles, time_ms = 0, 0.0
 
-with run_csv.open("w", newline="") as f:
-    w = csv.writer(f)
-    w.writerow(header)
-    w.writerows(rows)
+    text_b = data_b = bss_b = tot_b = -1
+    elf = bdir / "src" / b / b
+    if elf.exists():
+        out = subprocess.check_output(
+            ["riscv32-unknown-elf-size", str(elf)], text=True
+        ).splitlines()
+        if len(out) >= 2:
+            parts = out[1].split()
+            text_b, data_b, bss_b, tot_b = map(int, parts[:4])
 
-write_hdr = not master_csv.exists()
-with master_csv.open("a", newline="") as f:
+    # Overwrite single latest_trace.txt file (or save inside build_dir/src/<bench>/trace.txt)
+    core_logs = sorted(sim_dir.glob("trace_core_*.log"))
+    if core_logs and elf.exists() and pulptrace_py.exists():
+        subprocess.run(
+            [
+                sys.executable, str(pulptrace_py),
+                "--objdump", objdump_bin,
+                "--cycles",
+                "--output", str(trace_out),
+                str(core_logs[0]), str(elf),
+            ],
+            check=False,
+        )
+
+    rows.append([
+        ts_iso, b, ext, march, opt, mode, uart,
+        cycles, time_ms, text_b, data_b, bss_b, tot_b
+    ])
+
+all_csv = rdir / "all_runs.csv"
+write_hdr = not all_csv.exists() or all_csv.stat().st_size == 0
+with all_csv.open("a", newline="") as f:
     w = csv.writer(f)
     if write_hdr:
-        w.writerow(header)
+        w.writerow(hdr)
     w.writerows(rows)
 
-print(f"\nSaved per-run CSV : {run_csv}")
-print(f"Appended master CSV: {master_csv}")
+if trace_out.exists():
+    print(f"Updated trace file : {trace_out}")
+print(f"Appended master CSV: {all_csv}")
 for r in rows:
-    print(f"  {r[1]:15s} | EXT={r[2]:8s} | UART={r[6]} | CYCLES={r[7]} | TIME={r[8]} ms | TEXT={r[9]} B")
+    print(f"  {r[1]:<15} | EXT={r[2]:<8} | UART={r[6]} | CYCLES={r[7]} | TIME={r[8]} ms | TEXT={r[9]} B")
 endef
 export EXPORT_CSV_PY
 
