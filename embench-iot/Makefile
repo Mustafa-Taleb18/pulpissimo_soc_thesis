@@ -173,39 +173,67 @@ mhz = float(sys.argv[9])
 ts_iso = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 hdr = [
     "timestamp", "benchmark", "ext", "march", "opt", "mode",
-    "uart", "cycles", "time_ms", "text_bytes", "data_bytes",
-    "bss_bytes", "total_bytes"
+    "uart", "cycles", "time_ms", "instrs", "reg_instrs", "xcorev_instrs",
+    "text_bytes", "data_bytes", "bss_bytes", "total_bytes"
 ]
 
 pulptrace_py = Path("../sw/pulp-runtime/scripts/pulptrace").resolve()
 objdump_bin = shutil.which("riscv32-unknown-elf-objdump") or "/import/lab/users/taleb/tools/pulp-gcc-xcorev/bin/riscv32-unknown-elf-objdump"
+nm_bin = shutil.which("riscv32-unknown-elf-nm") or "/import/lab/users/taleb/tools/pulp-gcc-xcorev/bin/riscv32-unknown-elf-nm"
 trace_out = rdir / "latest_trace.txt"
+
+def get_trigger_addrs(elf_path: Path):
+    if not elf_path.exists():
+        return None, None
+    out = subprocess.check_output([nm_bin, str(elf_path)], text=True)
+    addrs = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[2] in ("start_trigger", "stop_trigger"):
+            addrs[parts[2]] = int(parts[0], 16)
+    return addrs.get("start_trigger"), addrs.get("stop_trigger")
+
+def count_trace_instrs(trace_path: Path, elf_path: Path):
+    if not trace_path.exists():
+        return -1, -1, -1
+    start_addr, stop_addr = get_trigger_addrs(elf_path)
+    lines = trace_path.read_text(errors="replace").splitlines()
+
+    win_total = win_xcorev = 0
+    in_win = False
+
+    # Format: <cycle>  <pc>: [optional <symbol>]  <mnemonic> ...
+    line_re = re.compile(r"^\s*\d+\s+([0-9a-fA-F]+):\s+(?:<[^>]+>\s+)?([a-z][a-z0-9_.]*)")
+
+    for line in lines:
+        m = line_re.match(line)
+        if not m:
+            continue
+        pc = int(m.group(1), 16)
+        op = m.group(2).lower()
+
+        if start_addr is not None and pc == start_addr:
+            in_win = True
+
+        if in_win:
+            win_total += 1
+            if op.startswith(("lp.", "p.", "cv.")):
+                win_xcorev += 1
+            if stop_addr is not None and pc == stop_addr:
+                break
+
+    if win_total > 0:
+        return win_total, win_total - win_xcorev, win_xcorev
+    return -1, -1, -1
 
 rows = []
 for b in benches:
     cycles, time_ms = -1, -1
+    instrs = reg_instrs = xcorev_instrs = -1
     sim_dir = bdir / "src" / b / "sim_run"
     tr = sim_dir / "transcript"
-    if tr.exists():
-        txt = tr.read_text(errors="replace")
-        m = re.search(r"CYCLES:\s*(\d+)", txt)
-        if m:
-            cycles = int(m.group(1))
-            time_ms = round(cycles / (mhz * 1000.0), 6)
-        elif uart == "0" and "Received status core: 0x00000000" in txt:
-            cycles, time_ms = 0, 0.0
-
-    text_b = data_b = bss_b = tot_b = -1
     elf = bdir / "src" / b / b
-    if elf.exists():
-        out = subprocess.check_output(
-            ["riscv32-unknown-elf-size", str(elf)], text=True
-        ).splitlines()
-        if len(out) >= 2:
-            parts = out[1].split()
-            text_b, data_b, bss_b, tot_b = map(int, parts[:4])
 
-    # Overwrite single latest_trace.txt file (or save inside build_dir/src/<bench>/trace.txt)
     core_logs = sorted(sim_dir.glob("trace_core_*.log"))
     if core_logs and elf.exists() and pulptrace_py.exists():
         subprocess.run(
@@ -218,10 +246,28 @@ for b in benches:
             ],
             check=False,
         )
+        instrs, reg_instrs, xcorev_instrs = count_trace_instrs(trace_out, elf)
+
+    if tr.exists():
+        txt = tr.read_text(errors="replace")
+        m = re.search(r"CYCLES:\s*(\d+)", txt)
+        if m:
+            cycles = int(m.group(1))
+            time_ms = round(cycles / (mhz * 1000.0), 6)
+
+    text_b = data_b = bss_b = tot_b = -1
+    if elf.exists():
+        out = subprocess.check_output(
+            ["riscv32-unknown-elf-size", str(elf)], text=True
+        ).splitlines()
+        if len(out) >= 2:
+            parts = out[1].split()
+            text_b, data_b, bss_b, tot_b = map(int, parts[:4])
 
     rows.append([
         ts_iso, b, ext, march, opt, mode, uart,
-        cycles, time_ms, text_b, data_b, bss_b, tot_b
+        cycles, time_ms, instrs, reg_instrs, xcorev_instrs,
+        text_b, data_b, bss_b, tot_b
     ])
 
 all_csv = rdir / "all_runs.csv"
@@ -236,7 +282,7 @@ if trace_out.exists():
     print(f"Updated trace file : {trace_out}")
 print(f"Appended master CSV: {all_csv}")
 for r in rows:
-    print(f"  {r[1]:<15} | EXT={r[2]:<8} | UART={r[6]} | CYCLES={r[7]} | TIME={r[8]} ms | TEXT={r[9]} B")
+    print(f"  {r[1]:<15} | EXT={r[2]:<8} | CYCLES={r[7]} | INSTRS={r[9]} | REG={r[10]} | XCOREV={r[11]} | TEXT={r[12]} B")
 endef
 export EXPORT_CSV_PY
 
