@@ -8,9 +8,9 @@ This is the configuration for the OpenHW Group CV32E40Pv2 core combined with a s
 
 The compilation options here are those used for the Embench 2.0 speed measurement.
 ```sh
-cflags="-O2 -ffunction-sections -fdata-sections -march=rv32imc_zicsr \
+cflags="-O2 -ffunction-sections -fdata-sections -march=rv32imc_zfinx_xcorev \
   -mabi=ilp32"
-ldflags="'-O2 -march=rv32imc_zicsr -mabi=ilp32 -Wl,--gc-sections \
+ldflags="'-O2 -march=rv32imc_zfinx_xcorev -mabi=ilp32 -Wl,--gc-sections \
   -static -T${CONFIG_DIR}/link.ld"
 scons --config-dir=examples/riscv32/cv32e40pv2fpga/ \
   --build-dir=bd-riscv-gcc-speed \
@@ -26,8 +26,8 @@ We provide an alternative (`unilink.ld`) for a unified memory space of 96kiB (sl
 Then you can build the benchmarks.  The compilation options here are those used for the baseline Embench 2.0 results.
 ```sh
 cflags="-Os -msave-restore -ffunction-sections -fdata-sections \
-  -march=rv32imc_zicsr -mabi=ilp32"
-ldflags="-Os -msave-restore -march=rv32imc_zicsr -mabi=ilp32 \
+  -march=rv32imc_zfinx_xcorev -mabi=ilp32"
+ldflags="-Os -msave-restore -march=rv32imc_zfinx_xcorev -mabi=ilp32 \
   -Wl,--gc-sections -static -T${CONFIG_DIR}/link.ld"
 scons --config-dir=examples/riscv32/cv32e40pv2fpga/ \
   --build-dir=bd-riscv-gcc-size \
