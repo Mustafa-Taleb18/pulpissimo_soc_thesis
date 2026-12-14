@@ -16,3 +16,12 @@ __pycache__/
 # Default build and log directories
 bd*/
 logs/
+
+# Pulpissimo build and simulation artifacts
+bd-*/
+.bd-run-tmp/
+logs/
+examples/riscv32/pulpissimo/rt_objs/
+examples/riscv32/pulpissimo/libpulp_rt.a
+__pycache__/
+*.pyc
