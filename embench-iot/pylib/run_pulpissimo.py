@@ -27,13 +27,11 @@ def get_target_args(remnant):
     return args
 
 
-def decode_results(stdout_str, stderr_str, sim_dir=None):
+def decode_results(stdout_str, stderr_str):
     if _no_uart:
         if 'Received status core: 0x00000000' not in stdout_str:
             log.debug('Warning: Simulation did not exit cleanly with status 0')
             return None
-        if sim_dir is not None:
-            (sim_dir / 'cycles.txt').write_text('0\n')
         return 0.001
 
     match = re.search(r'CYCLES:\s*(\d+)', stdout_str)
@@ -41,8 +39,6 @@ def decode_results(stdout_str, stderr_str, sim_dir=None):
         log.debug('Warning: Failed to find CYCLES count in simulation output')
         return None
     cycles = int(match.group(1))
-    if sim_dir is not None:
-        (sim_dir / 'cycles.txt').write_text(f'{cycles}\n')
     ms_elapsed = cycles / (_cpu_mhz * 1000.0)
     return max(float(ms_elapsed), 0.001)
 
@@ -125,5 +121,4 @@ def run_benchmark(bench, path, args):
     return decode_results(
         res.stdout.decode('utf-8', errors='replace'),
         res.stderr.decode('utf-8', errors='replace'),
-        sim_dir=sim_dir,
     )

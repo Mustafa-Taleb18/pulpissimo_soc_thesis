@@ -15,3 +15,17 @@ timestamp,benchmark,ext,march,opt,mode,uart,cycles,time_ms,text_bytes,data_bytes
 2026-12-14T20:19:55,nettle-aes,xcorev,rv32imc_zfinx_xcorev,-O2,fast,0,-1,-1,13578,568,3102,17248
 2026-12-14T20:30:39,nettle-aes,xcorev,rv32imc_zfinx_xcorev,-O2,fast,0,0,0.0,13578,568,3102,17248
 2026-12-14T20:33:53,nettle-aes,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,60078,1.20156,18788,568,3100,22456
+2026-12-14T21:01:16,nettle-aes,xcorev,rv32imc_zfinx_xcorev,-O2,fast,0,0,0.0,13578,568,3102,17248
+2026-12-14T21:09:25,nettle-aes,xcorev,rv32imc_zfinx_xcorev,-O2,fast,0,0,0.0,13578,568,3102,17248
+2026-12-14T21:31:29,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,-1,-1,6528,28,2104,8660
+2026-12-14T21:33:59,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,-1,-1,6528,28,2104,8660
+2026-12-14T21:39:24,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,-1,-1,6528,28,2104,8660
+2026-12-14T21:45:19,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,118,0.00236,6528,28,2104,8660
+2026-12-14T21:48:28,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,19,0.00038,6248,28,2100,8376
+2026-12-14T21:52:11,nettle-aes,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,60078,1.20156,18788,568,3100,22456
+2026-12-14T21:56:53,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,0,0,0.0,1040,28,2100,3168
+2026-12-14T21:59:11,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,19,0.00038,6248,28,2100,8376
+2026-12-14T22:02:22,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,-1,-1,6248,28,2100,8376
+2026-12-14T22:04:28,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,19,0.00038,6248,28,2100,8376
+2026-12-14T22:08:47,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,19,0.00038,6248,28,2100,8376
+2026-12-14T22:24:08,lw_test,xcorev,rv32imc_zfinx_xcorev,-O2,fast,1,19,0.00038,6248,28,2100,8376
