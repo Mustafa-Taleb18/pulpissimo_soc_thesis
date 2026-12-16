@@ -11,6 +11,10 @@ BENCH     ?= all
 UART      ?= 1
 # UART_HW : 0 = fast RTL stdout (CONFIG_IO_UART=0) | 1 = APB UART peripheral
 UART_HW   ?= 0
+# UART_CONT : 0 = no background UART uDMA | 1 = concurrent UART uDMA RX/TX
+UART_CONT ?= 0
+CONT_BYTES ?= 8192
+export CONT_BYTES
 # MODE    : fast = 1 iteration (WARMUP=0) | full = standard Embench GSF=1
 MODE      ?= fast
 # OPT     : -O2 | -O3 | -Os
@@ -24,6 +28,7 @@ EXT_CLEAN     := $(strip $(EXT))
 BENCH_CLEAN   := $(strip $(BENCH))
 UART_CLEAN    := $(strip $(UART))
 UART_HW_CLEAN := $(strip $(UART_HW))
+UART_CONT_CLEAN := $(strip $(UART_CONT))
 MODE_CLEAN    := $(strip $(MODE))
 OPT_CLEAN     := $(strip $(OPT))
 OPT_TAG       := $(subst -,,$(OPT_CLEAN))
@@ -83,7 +88,7 @@ else
   NO_UART_FLAG := --no-uart
 endif
 
-BUILD_DIR := bd-$(EXT_CLEAN)-$(OPT_TAG)-$(MODE_CLEAN)-uart$(UART_CLEAN)-hw$(UART_HW_CLEAN)
+BUILD_DIR := bd-$(EXT_CLEAN)-$(OPT_TAG)-$(MODE_CLEAN)-uart$(UART_CLEAN)-hw$(UART_HW_CLEAN)-cont$(UART_CONT_CLEAN)
 RT_DIR    := $(CONFIG_DIR)/rt_objs
 CRT0_OBJ  := $(RT_DIR)/crt0.o
 RT_LIB    := $(CONFIG_DIR)/libpulp_rt.a
@@ -103,7 +108,7 @@ PULP_INC_DEFS := \
 
 CFLAGS := $(OPT_CLEAN) -ffunction-sections -fdata-sections \
   -march=$(MARCH) -mabi=ilp32 $(EXTRA_ARCH_FLAGS) \
-  -DUART_ENABLE=$(UART_CLEAN) $(WARMUP_FLAG) $(PULP_INC_DEFS)
+  -DUART_ENABLE=$(UART_CLEAN) -DUART_CONT=$(UART_CONT_CLEAN) -DCONT_BYTES=$(CONT_BYTES) $(WARMUP_FLAG) $(PULP_INC_DEFS)
 
 LDFLAGS := -march=rv32imc_zfinx_xcorev -mabi=ilp32 -nostartfiles -nostdlib \
   -Wl,--gc-sections -L$(PULPRT_HOME)/kernel -Tchips/pulpissimo/link.ld \
@@ -134,7 +139,7 @@ RT_S_SRCS := \
 
 # --- Embedded Python Helpers ---
 define RESOLVE_BENCH_PY
-import re, sys
+import os, re, sys
 from pathlib import Path
 
 all_benches = sorted(p.name for p in Path("src").iterdir() if p.is_dir())
@@ -162,18 +167,18 @@ endef
 export RESOLVE_BENCH_PY
 
 define EXPORT_CSV_PY
-import csv, datetime, re, shutil, subprocess, sys
+import csv, datetime, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 benches = sys.argv[1].split()
 bdir, rdir = Path(sys.argv[2]), Path(sys.argv[3])
-ext, march, opt, mode, uart = sys.argv[4:9]
-mhz = float(sys.argv[9])
+ext, march, opt, mode, uart, uart_cont = sys.argv[4:10]
+mhz = float(sys.argv[10])
 
 ts_iso = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 hdr = [
     "timestamp", "benchmark", "ext", "march", "opt", "mode",
-    "uart", "cycles", "time_ms", "instrs", "reg_instrs", "xcorev_instrs",
+    "uart", "uart_cont", "cont_bytes", "uart_rx_bytes", "aes_iters", "cycles", "time_ms", "instrs", "reg_instrs", "xcorev_instrs",
     "text_bytes", "data_bytes", "bss_bytes", "total_bytes"
 ]
 
@@ -248,12 +253,25 @@ for b in benches:
         )
         instrs, reg_instrs, xcorev_instrs = count_trace_instrs(trace_out, elf)
 
+    cont_bytes = os.environ.get("CONT_BYTES", "8192") if str(uart_cont) != "0" else "0"
+    uart_rx_bytes = 0
+    aes_iters = 1
+    if mode != "fast":
+        for cfile in sorted((Path("src") / b).glob("*.c")):
+            m_iter = re.search(r"#define\s+LOCAL_SCALE_FACTOR\s+(\d+)", cfile.read_text(errors="replace"))
+            if m_iter:
+                aes_iters = int(m_iter.group(1))
+                break
+
     if tr.exists():
         txt = tr.read_text(errors="replace")
         m = re.search(r"CYCLES:\s*(\d+)", txt)
         if m:
             cycles = int(m.group(1))
             time_ms = round(cycles / (mhz * 1000.0), 6)
+        m_rx = re.search(r"UART_RX_BYTES:\s*(\d+)", txt)
+        if m_rx:
+            uart_rx_bytes = int(m_rx.group(1))
 
     text_b = data_b = bss_b = tot_b = -1
     if elf.exists():
@@ -265,7 +283,7 @@ for b in benches:
             text_b, data_b, bss_b, tot_b = map(int, parts[:4])
 
     rows.append([
-        ts_iso, b, ext, march, opt, mode, uart,
+        ts_iso, b, ext, march, opt, mode, uart, uart_cont, cont_bytes, uart_rx_bytes, aes_iters,
         cycles, time_ms, instrs, reg_instrs, xcorev_instrs,
         text_b, data_b, bss_b, tot_b
     ])
@@ -282,7 +300,7 @@ if trace_out.exists():
     print(f"Updated trace file : {trace_out}")
 print(f"Appended master CSV: {all_csv}")
 for r in rows:
-    print(f"  {r[1]:<15} | EXT={r[2]:<8} | CYCLES={r[7]} | INSTRS={r[9]} | REG={r[10]} | XCOREV={r[11]} | TEXT={r[12]} B")
+    print(f"  {r[1]:<15} | EXT={r[2]:<8} | CONT={r[7]} | CB={r[8]:<5} | RX_B={r[9]:<4} | ITERS={r[10]:<3} | CYCLES={r[11]} | INSTRS={r[13]} | XCOREV={r[15]} | TOT={r[19]} B")
 endef
 export EXPORT_CSV_PY
 
@@ -301,6 +319,7 @@ help:
 	@echo "  BENCH   : all (default) | exact src/ name (nettle-aes) | substring (aes) | list (aes,crc32)"
 	@echo "  UART    : 1 (print CYCLES, default) | 0 (silent execution)"
 	@echo "  UART_HW : 0 (fast RTL stdout, default) | 1 (APB UART peripheral)"
+        @echo "  UART_CONT: 0 (no background UART uDMA, default) | 1 (concurrent UART uDMA RX/TX)"
 	@echo "  MODE    : fast (1 iteration, default) | full (standard Embench GSF=1)"
 	@echo "  OPT     : -O2 (default) | -O3 | -Os"
 
@@ -362,7 +381,7 @@ run: build
 		$(NO_UART_FLAG) || true; \
 	rm -rf "$$TMP_BD"; \
 	python3 -c "$$EXPORT_CSV_PY" "$$TARGET_BENCHES" "$(BUILD_DIR)" "$(RESULTS_DIR)" \
-		"$(EXT_CLEAN)" "$(MARCH)" "$(OPT_CLEAN)" "$(MODE_CLEAN)" "$(UART_CLEAN)" "$(CPU_MHZ)" "$(BENCH_CLEAN)"
+		"$(EXT_CLEAN)" "$(MARCH)" "$(OPT_CLEAN)" "$(MODE_CLEAN)" "$(UART_CLEAN)" "$(UART_CONT_CLEAN)" "$(CPU_MHZ)" "$(BENCH_CLEAN)"
 
 size: build
 	./benchmark_size.py --builddir $(BUILD_DIR)
